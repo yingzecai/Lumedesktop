@@ -509,6 +509,7 @@ std::vector<Item> DockItems(const std::vector<std::string>& pinned, const std::v
             if (key.empty() || !shown.insert(key).second) continue;
             if (app.asWindows) continue;  // its window thumbnails stand for it
             extra.push_back({Kind::Running, app.executable, app.name.empty() ? EntryName(app.executable) : app.name, true});
+            extra.back().iconPath = app.iconPath;
             if (runningPreview) extra.back().window = app.frontWindow;
         }
         if (!extra.empty()) {
@@ -540,6 +541,7 @@ void AppendWindows(std::vector<Item>& items, const std::vector<ProgramWindow>& w
         if (!window.handle) continue;
         Item item{Kind::Window, window.executable, window.title.empty() ? EntryName(window.executable) : window.title, false};
         item.window = window.handle;
+        item.iconPath = window.iconPath;
         items.push_back(std::move(item));
     }
 }

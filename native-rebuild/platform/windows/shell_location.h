@@ -23,8 +23,20 @@ inline const wchar_t* DockShellLocation(std::wstring_view path) {
     return nullptr;
 }
 
+// Packaged (MSIX) apps ship no icon resource on their image path; the Shell
+// resolves the real artwork only through the AppsFolder item of their
+// AppUserModelID. The Dock carries that as "shell:AppsFolder\\<AUMID>".
+inline constexpr std::wstring_view AppsFolderPrefix = L"shell:AppsFolder\\";
+inline bool IsAppsFolderTarget(std::wstring_view path) {
+    if (path.size() <= AppsFolderPrefix.size() || path.size() > 512) return false;
+    if (_wcsnicmp(path.data(), AppsFolderPrefix.data(), AppsFolderPrefix.size()) != 0) return false;
+    for (const auto c : path.substr(AppsFolderPrefix.size()))
+        if (c == L'\\' || c == L'/' || c == L'\0') return false;
+    return true;
+}
+
 inline bool IsDockShellTarget(std::wstring_view path) {
     const auto* location = DockShellLocation(path);
-    return location && path == location;
+    return (location && path == location) || IsAppsFolderTarget(path);
 }
 }

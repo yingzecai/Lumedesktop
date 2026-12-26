@@ -137,7 +137,8 @@ bool SameItems(const std::vector<dock::Item>& a, const std::vector<dock::Item>& 
         return x.kind == y.kind && x.path == y.path && x.name == y.name && x.running == y.running &&
                x.target == y.target && x.runningProgram == y.runningProgram &&
                x.orderIndex == y.orderIndex && x.previewPaths == y.previewPaths && x.window == y.window &&
-               x.animationWindows == y.animationWindows && x.collectionPrograms == y.collectionPrograms;
+               x.animationWindows == y.animationWindows && x.collectionPrograms == y.collectionPrograms &&
+               x.iconPath == y.iconPath;
     });
 }
 bool CurrentDesktopAcceptsInput() {
@@ -575,7 +576,7 @@ struct DockSession::Impl {
         for(const auto& item:items)
             if(item.kind!=dock::Kind::Launchpad&&item.kind!=dock::Kind::Separator&&item.kind!=dock::Kind::Collection&&
                item.kind!=dock::Kind::SystemTray&&item.kind!=dock::Kind::StartMenu&&item.kind!=dock::Kind::NotificationArea&&
-               !icons.Find(OrganizerWide(item.kind==dock::Kind::Lume?lumePath:item.path)))++missingIcons;
+               !icons.Find(OrganizerWide(IconPath(item))))++missingIcons;
         const auto& inventory = screens;
         int selected = prefs.screen < 0 ? Primary(inventory) : SelectedScreen(inventory);
         if (prefs.screen > 0 && !selected)
@@ -617,6 +618,13 @@ struct DockSession::Impl {
         }
         return cached.bitmap;
     }
+    // Artwork source for an item. Packaged apps have no icon resource on their
+    // image path, so their running/thumbnail items carry an explicit shell
+    // target ("shell:AppsFolder\\<AUMID>") that owns the real artwork.
+    const std::string& IconPath(const dock::Item& item) const {
+        if (!item.iconPath.empty()) return item.iconPath;
+        return item.kind == dock::Kind::Lume ? lumePath : item.path;
+    }
     std::shared_ptr<const WidgetBitmap> Icon(const dock::Item& item) {
         switch (item.kind) {
         case dock::Kind::Launchpad: return DockArtwork(Artwork::Launchpad);
@@ -633,7 +641,7 @@ struct DockSession::Impl {
             break;
         default: break;
         }
-        const auto& path = item.kind == dock::Kind::Lume ? lumePath : item.path;
+        const auto& path = IconPath(item);
         return path.empty() ? nullptr : icons.Find(OrganizerWide(path));
     }
     void UpdateIcons() {
@@ -643,7 +651,7 @@ struct DockSession::Impl {
             if (item.kind == dock::Kind::Collection) {
                 for (const auto& member : item.previewPaths) paths.push_back(OrganizerWide(member));
             } else {
-                const auto& path = item.kind == dock::Kind::Lume ? lumePath : item.path;
+                const auto& path = IconPath(item);
                 if (!path.empty()) paths.push_back(OrganizerWide(path));
             }
         }

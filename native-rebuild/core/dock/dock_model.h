@@ -134,6 +134,9 @@ struct RunningApp {
     bool asWindows = false;  // shown as its window thumbnails instead of a running icon
     std::uint64_t frontWindow = 0;
     std::vector<std::uint64_t> windows;
+    // Shell target that owns the real artwork when the executable has none
+    // (packaged apps: "shell:AppsFolder\\<AppUserModelID>").
+    std::string iconPath;
 };
 // A program window shown at the end of the Dock as a live thumbnail: every
 // window of a program that is not pinned, and minimized windows of pinned ones.
@@ -141,6 +144,7 @@ struct ProgramWindow {
     std::string executable, title;
     std::uint64_t handle = 0;
     bool minimized = false;
+    std::string iconPath;
 };
 struct Item {
     Kind kind = Kind::Pinned;
@@ -158,6 +162,8 @@ struct Item {
     std::string runningProgram;
     std::vector<std::uint64_t> animationWindows;
     std::vector<std::string> collectionPrograms;  // resolved targets, including apps that have not started yet
+    // Shell target for artwork when path has none (packaged apps).
+    std::string iconPath;
 };
 // Items the user can drag to a new place, and drag off the Dock to remove.
 bool Movable(const Item&);

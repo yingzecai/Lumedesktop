@@ -7,6 +7,7 @@
 #include "platform/windows/windows_settings.h"
 #include <shellapi.h>
 #include <shlobj.h>
+#include <appmodel.h>
 #include <shobjidl.h>
 #include <propkey.h>
 #include <exdisp.h>
@@ -41,6 +42,20 @@ std::wstring ImagePath(DWORD pid) {
     if (!ok) return {};
     path.resize(size);
     return path;
+}
+// Packaged (MSIX) apps ship no icon resource on their image path; the Shell
+// resolves the real artwork only through the AppsFolder item of the process's
+// AppUserModelID. Only WindowsApps images carry such an identity.
+std::wstring PackagedAppsFolderTarget(DWORD pid, const std::wstring& image) {
+    if (image.find(L"\\WindowsApps\\") == std::wstring::npos) return {};
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!process) return {};
+    wchar_t aumid[256]{};
+    UINT32 length = ARRAYSIZE(aumid);
+    const LONG status = GetApplicationUserModelId(process, &length, aumid);
+    CloseHandle(process);
+    if (status != ERROR_SUCCESS || !aumid[0]) return {};
+    return std::wstring(L"shell:AppsFolder\\") + aumid;
 }
 std::wstring HostedSettings(HWND frame, DWORD hostPid) {
     if (WindowsSettingsImage().empty()) return {};
@@ -107,7 +122,7 @@ bool TaskbarWindow(HWND window) {
     return pid && pid != GetCurrentProcessId();
 }
 using Microsoft::WRL::ComPtr;
-struct Window { HWND handle; std::string key, target, name; bool explorer; };
+struct Window { HWND handle; std::string key, target, name; bool explorer; std::string icon; };
 
 void ResolveExplorerLocations(std::vector<Window>& windows) {
     std::map<HWND, Window*> explorer;
@@ -172,16 +187,21 @@ void ResolveExplorerLocations(std::vector<Window>& windows) {
 
 std::vector<Window> Windows() {
     std::vector<Window> windows;
-    std::map<DWORD, std::wstring> images;
-    std::pair<std::vector<Window>*, std::map<DWORD, std::wstring>*> context{&windows, &images};
+    struct ProcessImage { std::wstring path, icon; };
+    std::map<DWORD, ProcessImage> images;
+    std::pair<std::vector<Window>*, std::map<DWORD, ProcessImage>*> context{&windows, &images};
     EnumWindows([](HWND window, LPARAM data) -> BOOL {
-        auto& state = *reinterpret_cast<std::pair<std::vector<Window>*, std::map<DWORD, std::wstring>*>*>(data);
+        auto& state = *reinterpret_cast<std::pair<std::vector<Window>*, std::map<DWORD, ProcessImage>*>*>(data);
         if (!TaskbarWindow(window)) return TRUE;
         DWORD pid = 0;
         GetWindowThreadProcessId(window, &pid);
         auto found = state.second->find(pid);
-        if (found == state.second->end()) found = state.second->emplace(pid, ImagePath(pid)).first;
-        const auto& process = found->second;
+        if (found == state.second->end()) {
+            auto process = ImagePath(pid);
+            auto icon = PackagedAppsFolderTarget(pid, process);
+            found = state.second->emplace(pid, ProcessImage{std::move(process), std::move(icon)}).first;
+        }
+        const auto& process = found->second.path;
         const bool hosted = _wcsicmp(std::filesystem::path(process).filename().c_str(), L"ApplicationFrameHost.exe") == 0;
         const auto image = hosted ? HostedSettings(window, pid) : process;
         if (image.empty()) return TRUE;
@@ -191,7 +211,8 @@ std::vector<Window> Windows() {
         wchar_t name[64]{};
         if (explorer) GetClassNameW(window, name, ARRAYSIZE(name));
         state.first->push_back({window, PathKey(*normalized), *normalized, {},
-                                explorer && (wcscmp(name, L"CabinetWClass") == 0 || wcscmp(name, L"ExploreWClass") == 0)});
+                                explorer && (wcscmp(name, L"CabinetWClass") == 0 || wcscmp(name, L"ExploreWClass") == 0),
+                                OrganizerUtf8(found->second.icon)});
         return TRUE;
     }, reinterpret_cast<LPARAM>(&context));
     ResolveExplorerLocations(windows);
@@ -276,7 +297,9 @@ std::vector<dock::RunningApp> RunningApps() {
         }
         const auto frontWindow = reinterpret_cast<std::uint64_t>(window.handle);
         if (!window.name.empty()) {
-            ordered.push_back({sequence->second, {window.target, window.name, false, frontWindow, {frontWindow}}});
+            dock::RunningApp app{window.target, window.name, false, frontWindow, {frontWindow}};
+            app.iconPath = window.icon;
+            ordered.push_back({sequence->second, std::move(app)});
             continue;
         }
         // Version resources are file reads; the Dock refreshes every few seconds.
@@ -288,6 +311,7 @@ std::vector<dock::RunningApp> RunningApps() {
         }
         const auto& name = cached->second;
         dock::RunningApp app{window.target, name.empty() ? dock::EntryName(window.target) : OrganizerUtf8(name), false, frontWindow, {frontWindow}};
+        app.iconPath = window.icon;
         ordered.push_back({sequence->second, std::move(app)});
     }
     std::stable_sort(ordered.begin(), ordered.end(),
@@ -313,8 +337,10 @@ std::vector<dock::ProgramWindow> ProgramWindowsFor(const std::string& executable
         if ((!executable.empty() && window.key != key) || ordered.size() >= 48) continue;
         wchar_t title[256]{};
         GetWindowTextW(window.handle, title, 256);
-        ordered.push_back({sequence, {window.target, OrganizerUtf8(title), reinterpret_cast<std::uint64_t>(window.handle),
-                                      IsIconic(window.handle) != FALSE}});
+        dock::ProgramWindow program{window.target, OrganizerUtf8(title),
+                                    reinterpret_cast<std::uint64_t>(window.handle), IsIconic(window.handle) != FALSE};
+        program.iconPath = window.icon;
+        ordered.push_back({sequence, std::move(program)});
     }
     since = std::move(still);
     std::sort(ordered.begin(), ordered.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
