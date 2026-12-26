@@ -42,7 +42,7 @@ jobs:
           chcp 65001 >nul
           cmake --preset windows-release -DLUME_POWERSHELL=C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -DLUME_MINIMIZE_POWERSHELL=C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe
           if errorlevel 1 exit /b 1
-          cmake --build --preset windows-release --target LumeShell lume-taskbar-controller-test lume-taskbar-store-test lume-taskbar-runtime-test lume-taskbar-visibility-test lume-taskbar-port-test lume-taskbar-session-test lume-page_bridge-test lume-diagnostic-operations-test
+          cmake --build --preset windows-release --target LumeShell lume-taskbar-controller-test lume-taskbar-store-test lume-taskbar-runtime-test lume-taskbar-visibility-test lume-taskbar-port-test lume-taskbar-session-test lume-page_bridge-test lume-diagnostic-operations-test lume-custom-widget-test
           if errorlevel 1 exit /b 1
 
       - name: Run C++ unit tests
@@ -57,7 +57,8 @@ jobs:
             'lume-taskbar-port-test.exe',
             'lume-taskbar-session-test.exe',
             'lume-page_bridge-test.exe',
-            'lume-diagnostic-operations-test.exe'
+            'lume-diagnostic-operations-test.exe',
+            'lume-custom-widget-test.exe'
           )
           $failed = @()
           foreach ($t in $tests) {
