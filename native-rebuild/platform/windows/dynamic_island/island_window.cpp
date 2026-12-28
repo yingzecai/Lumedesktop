@@ -766,21 +766,43 @@ struct IslandWindow::Impl {
             desktop_level::Place(hwnd, true);
         }
     }
+    float HorizontalOrigin(const MONITORINFO& info, float pixelWidth) const {
+        const float workLeft = static_cast<float>(info.rcWork.left);
+        const float workRight = static_cast<float>(info.rcWork.right);
+        const float maxLeft = std::max(workLeft, workRight - pixelWidth);
+        if (!prefs.placed) {
+            return workLeft + (workRight - workLeft - pixelWidth) * .5f;
+        }
+        const float savedLeft = static_cast<float>(prefs.x);
+        const float savedWidth = static_cast<float>(std::max(0, prefs.width));
+        const float workCenter = (workLeft + workRight) * .5f;
+        if (savedLeft + savedWidth * .5f >= workCenter) {
+            // Right-anchored placement: keep the right edge pinned as the capsule resizes.
+            const float rightEdge = std::clamp(savedLeft + savedWidth, workLeft + pixelWidth, workRight);
+            return std::clamp(rightEdge - pixelWidth, workLeft, maxLeft);
+        }
+        return std::clamp(savedLeft, workLeft, maxLeft);
+    }
+    float FloatingTop(const MONITORINFO& info, float pixelHeight) const {
+        if (!prefs.placed) return static_cast<float>(info.rcWork.top + Px(TopMargin));
+        const float minTop = static_cast<float>(info.rcWork.top);
+        const float maxTop = std::max(minTop, static_cast<float>(info.rcWork.bottom) - pixelHeight);
+        return std::clamp(static_cast<float>(prefs.y), minTop, maxTop);
+    }
     bool Place() {
         if (!hwnd || !canvas || !visible) return false;
         MONITORINFO info{sizeof(info)};
         if (!ReadMonitor(info)) return false;
-        // Centre on the composed bitmap so every animation frame stays symmetric.
-        const int center = info.rcWork.left + (info.rcWork.right - info.rcWork.left) / 2;
         // Tucked, the capsule slides up past the very top of the screen, leaving a
         // sliver that the pointer can reach to bring it back.
         const float mix=std::clamp(shape.x,0.f,1.f);
-        const float floating=static_cast<float>(info.rcWork.top+Px(TopMargin));
-        const float shown=floating+(static_cast<float>(info.rcMonitor.top)-floating)*mix;
         const int liveWidth = std::max(1, Px(std::clamp(width.x, 1.f, CanvasWidth)));
         const int liveHeight = std::max(1, Px(std::clamp(height.x, 1.f, CanvasHeight)));
+        const float floating=FloatingTop(info, static_cast<float>(liveHeight));
+        const float shown=floating+(static_cast<float>(info.rcMonitor.top)-floating)*mix;
         const float tucked = static_cast<float>(info.rcMonitor.top + Px(TuckedSliver) - liveHeight);
-        POINT at{center - liveWidth / 2,
+        const int left = static_cast<int>(std::lround(HorizontalOrigin(info, static_cast<float>(liveWidth))));
+        POINT at{left,
                  static_cast<LONG>(std::lround(shown + (tucked - shown) * std::clamp(tuck.x, 0.f, 1.2f)))};
         if (!Draw(&at)) return false;
         const auto opacity = static_cast<BYTE>(std::lround(std::clamp(presence.x, 0.f, 1.f) * 255));
@@ -810,19 +832,18 @@ struct IslandWindow::Impl {
         RECT window{};
         if (!ReadMonitor(info) || !GetWindowRect(hwnd, &window)) return false;
         const float px = static_cast<float>(CanvasDpi()) / 96, dipScale = static_cast<float>(dpi) / 96, scale = ScaleFactor();
-        const float center = static_cast<float>(info.rcWork.left + (info.rcWork.right - info.rcWork.left) / 2);
-        const float floating=static_cast<float>(info.rcWork.top+Px(TopMargin));
         keyframes.clear();
         keyframes.reserve(trajectory.size());
         shapeFrames.clear();shapeFrames.reserve(trajectory.size());
         for (const auto& m : trajectory) {
             const float mix=std::clamp(m.x[5],0.f,1.f);
-            const float shown=floating+(static_cast<float>(info.rcMonitor.top)-floating)*mix;
             const float w = std::clamp(m.x[0], 1.f, CanvasWidth), h = std::clamp(m.x[1], 1.f, CanvasHeight);
+            const float floating=FloatingTop(info, h * px);
+            const float shown=floating+(static_cast<float>(info.rcMonitor.top)-floating)*mix;
             const float tucked = static_cast<float>(info.rcMonitor.top + Px(TuckedSliver)) - h * px;
             const float y = shown + (tucked - shown) * std::clamp(m.x[3], 0.f, 1.2f);
             LumeMaterialKeyframe k{};
-            k.lensX = (center - w * px / 2 - static_cast<float>(window.left)) / dipScale;
+            k.lensX = (HorizontalOrigin(info, w * px) - static_cast<float>(window.left)) / dipScale;
             k.lensY = (y - static_cast<float>(window.top)) / dipScale;
             k.lensWidth = w * scale;
             k.lensHeight = h * scale;
